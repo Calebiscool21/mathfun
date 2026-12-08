@@ -94,6 +94,11 @@ if (form && input && !isTabsPage()) {
       await navigate(input.value, "/tabs");
     }
   });
+  input.addEventListener("keydown", event => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    form.requestSubmit();
+  });
 }
 
 function isScramjet(proxyOverride) {
@@ -163,7 +168,7 @@ async function navigate(value, path, proxyOverride) {
   const searchUrl = engine ? engine : defaultEngine;
 
   if (!isValidUrl(url)) {
-    url = searchUrl + url;
+    url = searchUrl + encodeURIComponent(url);
   } else if (!(url.startsWith("https://") || url.startsWith("http://"))) {
     url = `https://${url}`;
   }

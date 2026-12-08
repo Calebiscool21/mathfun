@@ -103,8 +103,9 @@ const addressBar = (() => {
   function renderAddress() {
     const input = addrInput();
     if (!input) return;
+    if (addressEditing) return;
     if (!addressValue) input.value = "";
-    else input.value = addressEditing ? addressValue : laceKeywords(addressValue);
+    else input.value = laceKeywords(addressValue);
   }
 
   function setAddress(url) {
@@ -340,7 +341,7 @@ function goForward() {
   }
 }
 
-window.addEventListener("load", () => {
+document.addEventListener("DOMContentLoaded", () => {
   navigator.serviceWorker.register("../sw.js", { scope: "/uv/" }).catch(err => console.error("[SW] registration failed:", err));
 
   const form = document.getElementById("search-form");
@@ -349,10 +350,25 @@ window.addEventListener("load", () => {
   addressBar.setupAddressBar();
 
   if (form && input) {
-    form.addEventListener("submit", async event => {
+    const submitAddress = async () => {
+      const value = addressBar.stripZeroWidth(input.value).trim();
+      if (!value) return;
+      try {
+        await navigateActiveTab(toTargetUrl(value));
+        input.blur();
+      } catch (error) {
+        console.error("[Tabs] address-bar navigation failed:", error);
+      }
+    };
+
+    form.addEventListener("submit", event => {
       event.preventDefault();
-      await navigateActiveTab(toTargetUrl(input.value));
-      input.blur();
+      void submitAddress();
+    });
+    input.addEventListener("keydown", event => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      void submitAddress();
     });
   }
 
@@ -386,7 +402,7 @@ window.addEventListener("load", () => {
   function toTargetUrl(raw) {
     const formValue = addressBar.stripZeroWidth(String(raw)).trim();
     const engine = store.get("engine") || "https://search.brave.com/search?q=";
-    return isUrl(formValue) ? prependHttps(formValue) : `${engine}${formValue}`;
+    return isUrl(formValue) ? prependHttps(formValue) : `${engine}${encodeURIComponent(formValue)}`;
   }
 
   window.addEventListener("message", event => {
