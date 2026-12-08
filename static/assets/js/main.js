@@ -226,27 +226,6 @@ function shellEnabled() {
   }
 }
 
-function isInsideAdFrame() {
-  try {
-    for (let child = window; child.parent !== child; child = child.parent) {
-      const parent = child.parent;
-      if (!parent.adsActive) continue;
-      if (parent.document.body?.dataset.shell === "true") return false;
-      return !parent.document.getElementById("frame-container")?.contains(child.frameElement);
-    }
-  } catch {}
-  return false;
-}
-
-window.blockedInAdFrame = isInsideAdFrame();
-if (window.blockedInAdFrame) {
-  try {
-    window.frameElement.style.setProperty("display", "none", "important");
-  } catch {}
-  document.documentElement.style.display = "none";
-  window.stop();
-}
-
 if (!isFramed() && shellEnabled() && location.pathname !== "/") {
   window.shellRedirecting = true;
   location.replace("/");
@@ -407,13 +386,6 @@ function obfuscateNav(text) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  if (!window.blockedInAdFrame && !document.querySelector('script[src="/assets/js/ads.js"]')) {
-    const adsScript = document.createElement("script");
-    adsScript.src = "/assets/js/ads.js";
-    adsScript.async = true;
-    document.head.appendChild(adsScript);
-  }
-
   // The AdSense account is tied to gointerstellar.app, so forks and mirrors must not serve
   // it. The tabs page never carried the loader either.
   if (window.location.hostname === "gointerstellar.app" && !document.getElementById("frame-container")) {
