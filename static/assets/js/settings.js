@@ -1,4 +1,3 @@
-
 function tokenizeDropdowns() {
   const nativeValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
   const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -42,15 +41,6 @@ function tokenizeDropdowns() {
 
 document.addEventListener("DOMContentLoaded", () => {
   tokenizeDropdowns();
-  const adTypeElement = document.getElementById("adType");
-  if (adTypeElement) {
-    adTypeElement.addEventListener("change", function () {
-      store.set("ads", this.value === "default" ? "on" : this.value);
-    });
-    const storedAd = store.get("ads");
-    adTypeElement.value = storedAd === "popups" || storedAd === "off" ? storedAd : "default";
-  }
-
   const sjOnly = Array.from(document.querySelectorAll("[data-sj-only]"));
   const uvOnly = Array.from(document.querySelectorAll("[data-uv-only]"));
   function syncProxyCards(proxy) {
@@ -80,10 +70,22 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const wispInput = document.getElementById("wisp-input");
   if (wispInput) {
+    const wispStatus = document.getElementById("wisp-status");
+    const showWispStatus = () => {
+      const saved = store.get("wisp-url");
+      if (wispStatus) wispStatus.textContent = saved ? `Using only: ${saved}` : "Using the built-in Wisp servers.";
+    };
     wispInput.value = store.get("wisp-url") || "";
-    wispInput.addEventListener("keydown", event => {
-      if (event.key !== "Enter") return;
-      event.preventDefault();
+    showWispStatus();
+
+    const reloadAppNow = () => {
+      try {
+        window.top.location.reload();
+      } catch {
+        window.location.reload();
+      }
+    };
+    const saveWisp = () => {
       const val = wispInput.value.trim();
       if (val === "") {
         store.remove("wisp-url");
@@ -93,8 +95,57 @@ document.addEventListener("DOMContentLoaded", () => {
         alert("Enter a valid Wisp URL starting with ws:// or wss://");
         return;
       }
-      window.location.reload();
+      showWispStatus();
+      reloadAppNow();
+    };
+    const removeWisp = () => {
+      store.remove("wisp-url");
+      wispInput.value = "";
+      showWispStatus();
+      reloadAppNow();
+    };
+
+    wispInput.addEventListener("keydown", event => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      saveWisp();
     });
+    document.getElementById("wisp-save-button")?.addEventListener("click", saveWisp);
+    document.getElementById("wisp-remove-button")?.addEventListener("click", removeWisp);
+
+    // Removing built-in Wisp servers is switched off for now; see the note in search.js and the matching block in settings.html.
+    /*
+    const dropInput = document.getElementById("wisp-drop-input");
+    const dropStatus = document.getElementById("wisp-drop-status");
+    const showDropStatus = message => {
+      if (!dropStatus) return;
+      const tools = window.__wispTools;
+      const count = tools ? tools.removedCount() : 0;
+      dropStatus.textContent = message || (count ? `${count} built-in server${count === 1 ? "" : "s"} removed.` : "No built-in servers removed.");
+    };
+    const reloadApp = () => {
+      try {
+        window.top.location.reload();
+      } catch {
+        window.location.reload();
+      }
+    };
+    showDropStatus();
+    document.getElementById("wisp-drop-button")?.addEventListener("click", () => {
+      const tools = window.__wispTools;
+      if (!tools) return showDropStatus("Not ready yet, try again in a second.");
+      const result = tools.remove(dropInput.value);
+      if (!result.ok) return showDropStatus(result.reason);
+      dropInput.value = "";
+      showDropStatus(`Removed. ${result.left} built-in server${result.left === 1 ? "" : "s"} left. Restarting...`);
+      setTimeout(reloadApp, 600);
+    });
+    document.getElementById("wisp-restore-button")?.addEventListener("click", () => {
+      window.__wispTools?.restore();
+      showDropStatus("Restored. Restarting...");
+      setTimeout(reloadApp, 600);
+    });
+    */
   }
 
   const eventKeyInput = document.getElementById("eventKeyInput");
@@ -167,13 +218,21 @@ document.addEventListener("DOMContentLoaded", () => {
 
   customCloakName.value = store.get("CustomName") || "";
   customCloakIcon.value = store.get("CustomIcon") || "";
-  customCloakName.addEventListener("change", applyCustomCloak);
-  customCloakIcon.addEventListener("change", applyCustomCloak);
+  customCloakName.addEventListener("change", applyCustomPreset);
+  customCloakIcon.addEventListener("change", applyCustomPreset);
   syncCustomCloakRow();
 
   if (store.get("ab") === "true") {
     document.getElementById("ab-settings-switch").checked = true;
   }
+
+  const shellSwitch = document.getElementById("shell-settings-switch");
+  shellSwitch.checked = store.get("shell") === "true";
+  shellSwitch.addEventListener("change", function () {
+    if (this.checked) store.set("shell", "true");
+    else store.remove("shell");
+    window.applyShell?.();
+  });
 
   const themeDropdown = document.getElementById("theme-dropdown");
   themeDropdown.value = store.get("theme") || "default";
@@ -214,7 +273,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function applyBackgroundImage() {
     const mode = store.get("backgroundImageMode");
-    const url = mode === "custom" ? bgInput.value.trim() : mode === "all" ? backgroundUrlFor(store.get("backgroundKey")) : "";
+    const url = self.__lite ? "" : mode === "custom" ? bgInput.value.trim() : mode === "all" ? backgroundUrlFor(store.get("backgroundKey")) : "";
     bgCustomRow.style.display = bgCustomRow.dataset.open === "true" ? "" : "none";
     if (url) {
       document.body.dataset.customBackground = "true";
@@ -328,6 +387,13 @@ document.addEventListener("DOMContentLoaded", () => {
   document.body.style.setProperty("--background-blur", savedBlur);
   applyBackground();
   applyBackgroundImage();
+  if (self.__lite) {
+    const item = bgGallery.parentElement.parentElement;
+    item.querySelector("p").textContent = "The Lite version doesn't include background images.";
+    bgGallery.parentElement.remove();
+    const version = document.getElementById("app-version");
+    if (version) version.textContent = `${version.textContent.trim()}-lite`;
+  }
 
   const particlesDropdown = document.getElementById("particles-dropdown");
   const savedParticles = store.get("particles");
@@ -643,7 +709,7 @@ function handleDropdownChange(selectElement) {
   if (selectedValue === "custom") {
     store.set("selectedOption", "custom");
     customRow.style.display = "";
-    applyCustomCloak();
+    applyCustomPreset();
     return;
   }
 
@@ -664,16 +730,17 @@ function handleDropdownChange(selectElement) {
   if (window !== top && !isOwnShell()) redirectToMainDomain();
 }
 
-function safeCloakIcon(raw) {
+function safePresetIcon(raw) {
   try {
     const parsed = new URL(raw);
-    return ["https:", "http:", "data:"].includes(parsed.protocol) ? parsed.href : null;
+    if (parsed.protocol === "data:") return /^data:image\/(?!svg)/i.test(raw) ? parsed.href : null;
+    return ["https:", "http:"].includes(parsed.protocol) ? parsed.href : null;
   } catch {
-    return raw.includes(":") ? null : raw;
+    return /^(?!\/\/)[\w\-./~%]+$/.test(raw) ? raw : null;
   }
 }
 
-function applyCustomCloak() {
+function applyCustomPreset() {
   const nameVal = document.getElementById("custom-cloak-name").value.trim();
   const iconVal = document.getElementById("custom-cloak-icon").value.trim();
 
@@ -684,7 +751,7 @@ function applyCustomCloak() {
     store.remove("CustomName");
   }
 
-  const safeIcon = iconVal ? safeCloakIcon(iconVal) : null;
+  const safeIcon = iconVal ? safePresetIcon(iconVal) : null;
   if (safeIcon) {
     store.set("CustomIcon", iconVal);
     document.getElementById("tab-favicon").setAttribute("href", safeIcon);
@@ -695,7 +762,7 @@ function applyCustomCloak() {
 
 function isOwnShell() {
   try {
-    return top.document.body?.dataset.shell === "true";
+    return top.document.contentType === "image/svg+xml" || top.document.documentElement.hasAttribute("data-singlefile") || top.document.body?.dataset.shell === "true";
   } catch {
     return false;
   }
@@ -741,7 +808,7 @@ function openAboutBlank() {
     return;
   }
   if (navigator.userAgent.includes("Firefox")) {
-    alert("AB cloak is not supported in Firefox.");
+    alert("AB сlоak is not supported in Firefox.");
     return;
   }
 
@@ -902,7 +969,6 @@ function getRandomURL() {
   return urls[Math.floor(Math.random() * urls.length)];
 }
 
-
 const STORAGE_TIMEOUT_MS = 5000;
 const ACTIVE_SCRAMJET_DB_NAME = "$scramjet";
 let storageTaskRunning = false;
@@ -1023,7 +1089,7 @@ async function clearCacheStorage() {
   };
 }
 
-async function resetProxyData() {
+async function resetEngineData() {
   const steps = [
     ["Service workers", unregisterServiceWorkers],
     ["IndexedDB", clearIndexedDb],
@@ -1048,7 +1114,6 @@ async function resetProxyData() {
     message: `Reset finished with ${level === "error" ? "problems" : "warnings"}. ${problems.map(problem => problem.text).join(" ")} Reload the page or reopen the site after fixing these.`,
   };
 }
-
 
 function storageText(text) {
   return typeof window.laceTitle === "function" ? window.laceTitle(text, false) : text;
@@ -1092,7 +1157,7 @@ function initStorageTools() {
   const idbStatus = document.getElementById("storage-idb-status");
   const cacheStatus = document.getElementById("storage-cache-status");
 
-  resetButton.addEventListener("click", () => runStorageTask(resetStatus, allButtons, resetProxyData));
+  resetButton.addEventListener("click", () => runStorageTask(resetStatus, allButtons, resetEngineData));
   swButton.addEventListener("click", () => runStorageTask(swStatus, allButtons, unregisterServiceWorkers));
   idbButton.addEventListener("click", () => runStorageTask(idbStatus, allButtons, clearIndexedDb));
   cacheButton.addEventListener("click", () => runStorageTask(cacheStatus, allButtons, clearCacheStorage));

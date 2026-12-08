@@ -1,7 +1,14 @@
+function svgHost() {
+  try {
+    return window.parent === top && top !== window && (top.document.contentType === "image/svg+xml" || top.document.documentElement.hasAttribute("data-singlefile")) ? top : null;
+  } catch {
+    return null;
+  }
+}
 
 function shellTop() {
   try {
-    return top.document.body?.dataset.shell === "true" ? top : null;
+    return svgHost() ?? (top.document.body?.dataset.shell === "true" ? top : null);
   } catch {
     return null;
   }
@@ -11,7 +18,10 @@ const cloakHost = shellTop() ?? window;
 let inFrame;
 
 try {
-  inFrame = window !== top && !shellTop();
+  const svgTop = svgHost();
+  const firstSvgLoad = svgTop !== null && svgTop.cloakHandled !== true;
+  if (svgTop) svgTop.cloakHandled = true;
+  inFrame = (window !== top && !firstSvgLoad) || window.shellRedirecting === true;
 } catch (e) {
   inFrame = true;
 }
@@ -144,20 +154,9 @@ document.getElementById("about-blank-button").addEventListener("click", openHome
   const heading = document.querySelector("h1.title");
   if (!heading) return;
   const codes = [73, 110, 116, 101, 114, 115, 116, 101, 108, 108, 97, 114];
+  if (self.__lite) codes.push(32, 76, 105, 116, 101);
   const twins = { 116: "т", 101: "е", 115: "ѕ", 97: "а", 73: "І" };
-  const invisible = ["​", "‌", "‍", "⁠"];
-  const wrappers = ["span", "x-a", "x-b", "ab-x", "s-p", "n-a"];
-  const rand = n => Math.floor(Math.random() * n);
-  const frag = document.createDocumentFragment();
-  for (let i = 0; i < codes.length; ) {
-    const size = 1 + rand(3);
-    let piece = "";
-    for (const code of codes.slice(i, i + size)) piece += twins[code] && Math.random() < 0.4 ? twins[code] : String.fromCharCode(code);
-    i += size;
-    const node = document.createElement(wrappers[rand(wrappers.length)]);
-    node.textContent = piece;
-    frag.appendChild(node);
-    if (i < codes.length) frag.appendChild(document.createTextNode(invisible[rand(invisible.length)]));
-  }
-  heading.replaceChildren(frag);
+  let text = "";
+  for (const code of codes) text += twins[code] && Math.random() < 0.4 ? twins[code] : String.fromCharCode(code);
+  heading.textContent = text;
 })();

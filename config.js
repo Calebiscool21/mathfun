@@ -9,12 +9,7 @@ const config = {
   // Blocked Domains
   // Block access to specified domains and their subdomains.
   // Use hostnames only, without protocols or paths.
-  blockedSites: [
-    "googletagmanager.com",
-    "amazon-adsystem.com",
-    "doubleclick.net",
-    "analytics.google.com",
-  ],
+  blockedSites: ["googletagmanager.com", "amazon-adsystem.com", "doubleclick.net", "analytics.google.com"],
 
   // DNS Filtering
   // Configure DNS-based content filtering and privacy protection.
@@ -31,12 +26,23 @@ const config = {
     enabled: true,
   },
 
+  // App packs for --external single-file builds
+  // When enabled, the server bundles the app and serves it at /files/latest (and /files/latest-lite).
+  // It checks at startup and every checkHours, and rebuilds only if the files have changed.
+  // These two addresses are public: password protection and Masqr do not cover them.
+  files: {
+    enabled: false,
+    checkHours: 24,
+  },
+
   // Masqr
-  // Restrict access to Interstellar using decoy sites and search triggers.
+  // Restrict access to Interstellar using decoy pages and typed trigger phrases.
   masqr: {
     enabled: false,
-    decoy: "/default/", 
-    searchTrigger: "interstellar", // Default trigger for unlisted domains.
+    // Choose a built-in page. Per-cloak triggers in sites override the shared trigger below.
+    decoy: "/default/",
+    trigger: "james123", // Shared phrase. Enter it anywhere on the decoy page to unlock.
+    searchTrigger: "interstellar", // Search-box phrase, separate from the typed trigger.
     secureCookie: true,
     sessionDays: 30,
     decoyOnly: false, // Only enable Masqr on hosts with configured decoys.
@@ -46,11 +52,24 @@ const config = {
     // ["pinkmath.com", "pinkmath.org", "pinkmath.edu"].
 
     // Domain-Specific Triggers
-    // Apply custom search triggers to groups of domains sharing a name.
-    // Unlisted domains use the global searchTrigger.
+    // A site's trigger overrides its cloak trigger. searchTrigger keeps the search-box unlock separate.
+    // An entry with only name + trigger is a cloak: it sets the typed trigger for that decoy folder.
+    // trigger: null inherits masqr.trigger.
     sites: [
+      { name: "default", tlds: ["com", "org", "ai"], searchTrigger: "interstellar", trigger: "bubbo" },
       { name: "example1", tlds: ["org", "com", "net"], searchTrigger: "example1" },
       { name: "interstellar", tlds: ["com", "net", "xyz"], searchTrigger: "interstellar2" },
+
+      // Cloaks
+      { name: "nginx", trigger: null },
+      { name: "apache2-ubuntu", trigger: null },
+      { name: "vercel-paused", trigger: null },
+      { name: "vercel-404", trigger: null },
+      { name: "firebase-hosting", trigger: null },
+      { name: "cloudflare-workers", trigger: null },
+      { name: "cloudflare-timeout", trigger: null },
+      { name: "cloudflare-ratelimit", trigger: null },
+      { name: "netlify", trigger: null },
     ],
   },
 };

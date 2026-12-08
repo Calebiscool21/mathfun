@@ -39,7 +39,6 @@ function realUrlOf(frame) {
   }
 }
 
-
 function realDestinationOf(url, base) {
   const absolute = resolveAgainst(url, base);
   if (absolute.includes("/uv/scramjet/") && window.__urls?.decodeUrl) return window.__urls.decodeUrl(absolute);
@@ -55,16 +54,15 @@ function resolveAgainst(url, base) {
 }
 
 const addressBar = (() => {
-  const ZERO_WIDTH = ["​", "‌", "‍", "⁠", "﻿"];
   const ZERO_WIDTH_RE = /​|‌|‍|‎|‏|⁠|﻿/g;
   let addressValue = "";
   let addressEditing = false;
 
   const INTERNAL_PAGES = {
-    home: { route: "/home", title: "New Tab", displayUrl: "interstellar://newtab" },
-    apps: { route: "/apps", title: "Apps", displayUrl: "interstellar://apps" },
-    games: { route: "/games", title: "Games", displayUrl: "interstellar://games" },
-    settings: { route: "/settings", title: "Settings", displayUrl: "interstellar://settings" },
+    home: { route: "/home", title: "New Tab", displayUrl: "", typeUrl: "interstellar://newtab" },
+    apps: { route: "/apps", title: "Apps", displayUrl: "interstellar://apps", typeUrl: "interstellar://apps" },
+    games: { route: "/games", title: "Games", displayUrl: "interstellar://games", typeUrl: "interstellar://games" },
+    settings: { route: "/settings", title: "Settings", displayUrl: "interstellar://settings", typeUrl: "interstellar://settings" },
   };
 
   function internalPageForUrl(href) {
@@ -94,21 +92,20 @@ const addressBar = (() => {
     return text.replace(ZERO_WIDTH_RE, "");
   }
 
-  function laceZeroWidth(url) {
-    const points = Array.from(url);
-    let out = "";
-    for (let i = 0; i < points.length; i++) {
-      out += points[i];
-      if (i < points.length - 1) out += ZERO_WIDTH[Math.floor(Math.random() * ZERO_WIDTH.length)];
-    }
-    return out;
+  function laceKeywords(url) {
+    return window.laceTitle ? window.laceTitle(url, false) : url;
+  }
+
+  function laceTabTitle(text) {
+    return window.laceTitle ? window.laceTitle(text, true) : text;
   }
 
   function renderAddress() {
     const input = addrInput();
     if (!input) return;
+    if (addressEditing) return;
     if (!addressValue) input.value = "";
-    else input.value = addressEditing ? addressValue : laceZeroWidth(addressValue);
+    else input.value = laceKeywords(addressValue);
   }
 
   function setAddress(url) {
@@ -219,7 +216,8 @@ const addressBar = (() => {
     updateAddressBar,
     setupAddressBar,
     stripZeroWidth,
-    laceZeroWidth,
+    laceKeywords,
+    laceTabTitle,
   };
 })();
 
@@ -246,7 +244,7 @@ function popoutTab() {
   const cloakName = store.get("name") || "My Drive - Google Drive";
   const cloakIcon = store.get("icon") || "https://ssl.gstatic.com/docs/doclist/images/drive_2022q3_32dp.png";
 
-  newWindow.document.title = (window.laceTitle || addressBar.laceZeroWidth)(cloakName);
+  newWindow.document.title = (window.laceTitle || addressBar.laceKeywords)(cloakName);
 
   const link = newWindow.document.createElement("link");
   link.rel = "icon";
@@ -343,7 +341,7 @@ function goForward() {
   }
 }
 
-window.addEventListener("load", () => {
+document.addEventListener("DOMContentLoaded", () => {
   navigator.serviceWorker.register("../sw.js", { scope: "/uv/" }).catch(err => console.error("[SW] registration failed:", err));
 
   const form = document.getElementById("search-form");
@@ -352,14 +350,30 @@ window.addEventListener("load", () => {
   addressBar.setupAddressBar();
 
   if (form && input) {
-    form.addEventListener("submit", async event => {
+    const submitAddress = async () => {
+      const value = addressBar.stripZeroWidth(input.value).trim();
+      if (!value) return;
+      try {
+        await navigateActiveTab(toTargetUrl(value));
+        input.blur();
+      } catch (error) {
+        console.error("[Tabs] address-bar navigation failed:", error);
+      }
+    };
+
+    form.addEventListener("submit", event => {
       event.preventDefault();
-      await navigateActiveTab(toTargetUrl(input.value));
-      input.blur();
+      void submitAddress();
+    });
+    input.addEventListener("keydown", event => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      void submitAddress();
     });
   }
 
   async function navigateFrame(frame, url) {
+    window.announceWispTest?.();
     if (window.__settled) await window.__settled();
     const verdict = await window.blockPages.check(url);
     if (verdict) {
@@ -388,12 +402,12 @@ window.addEventListener("load", () => {
   function toTargetUrl(raw) {
     const formValue = addressBar.stripZeroWidth(String(raw)).trim();
     const engine = store.get("engine") || "https://search.brave.com/search?q=";
-    return isUrl(formValue) ? prependHttps(formValue) : `${engine}${formValue}`;
+    return isUrl(formValue) ? prependHttps(formValue) : `${engine}${encodeURIComponent(formValue)}`;
   }
 
   window.addEventListener("message", event => {
     const data = event.data;
-    if (event.origin !== location.origin || !data || data.type !== "interstellar:tabs-navigate") return;
+    if (event.origin !== location.origin || !data || data.type !== "tabs:navigate") return;
     const frame = Array.from(document.querySelectorAll("#frame-container iframe")).find(f => f.contentWindow === event.source);
     if (!frame || !addressBar.stripZeroWidth(String(data.value ?? "")).trim()) return;
     navigateFrame(frame, toTargetUrl(data.value));
@@ -431,7 +445,90 @@ document.addEventListener("DOMContentLoaded", () => {
   const iframeContainer = document.getElementById("frame-container");
   let tabCounter = 1;
 
-  addTabButton.addEventListener("click", () => createNewTab(addressBar.INTERNAL_PAGES.home.route));
+  function makeScrollButton(side, label, glyph) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "tab-scroll";
+    button.dataset.side = side;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.textContent = glyph;
+    button.hidden = true;
+    button.addEventListener("click", () => tabList.scrollBy({ left: (side === "start" ? -1 : 1) * Math.max(tabList.clientWidth * 0.6, 120), behavior: "smooth" }));
+    return button;
+  }
+  const scrollStart = makeScrollButton("start", "Scroll tabs left", "‹");
+  const scrollEnd = makeScrollButton("end", "Scroll tabs right", "›");
+  tabList.before(scrollStart);
+  tabList.after(scrollEnd);
+
+  function syncTabStrip() {
+    const horizontal = !document.body.classList.contains("tabs-vertical");
+    const maxScroll = tabList.scrollWidth - tabList.clientWidth;
+    const fade = horizontal && maxScroll > 2;
+    const more = { start: fade && tabList.scrollLeft > 2, end: fade && tabList.scrollLeft < maxScroll - 2 };
+    tabList.style.setProperty("--fade-start", more.start ? "1.6rem" : "0px");
+    tabList.style.setProperty("--fade-end", more.end ? "1.6rem" : "0px");
+    scrollStart.hidden = !more.start;
+    scrollEnd.hidden = !more.end;
+  }
+
+  function revealActiveTab() {
+    const active = tabList.querySelector("li.active");
+    if (active) active.scrollIntoView({ inline: "nearest", block: "nearest" });
+    syncTabStrip();
+  }
+
+  tabList.addEventListener("scroll", syncTabStrip, { passive: true });
+  tabList.addEventListener(
+    "wheel",
+    event => {
+      if (document.body.classList.contains("tabs-vertical") || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      tabList.scrollLeft += event.deltaY;
+      event.preventDefault();
+    },
+    { passive: false },
+  );
+  new MutationObserver(revealActiveTab).observe(tabList, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+  new MutationObserver(revealActiveTab).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  window.addEventListener("resize", syncTabStrip);
+  new ResizeObserver(syncTabStrip).observe(tabList);
+
+  function closeDrawerOnPhone() {
+    const open = document.body.classList.contains("tabs-vertical") && !document.body.classList.contains("tabs-collapsed");
+    if (open && window.matchMedia("(max-width: 768px)").matches) document.getElementById("tabs-button")?.click();
+  }
+
+  iframeContainer.addEventListener("click", event => {
+    if (event.target === iframeContainer) closeDrawerOnPhone();
+  });
+  tabList.addEventListener("click", event => {
+    if (event.target.closest("li") && !event.target.closest(".close-tab")) closeDrawerOnPhone();
+  });
+
+  addTabButton.addEventListener("click", () => {
+    createNewTab(addressBar.INTERNAL_PAGES.home.route);
+    closeDrawerOnPhone();
+  });
+
+  document.getElementById("search-form")?.addEventListener(
+    "submit",
+    event => {
+      const input = document.getElementById("input");
+      const typed = addressBar
+        .stripZeroWidth(input?.value ?? "")
+        .trim()
+        .toLowerCase();
+      const page = Object.values(addressBar.INTERNAL_PAGES).find(p => p.typeUrl === typed);
+      if (!page) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      input.value = "";
+      input.blur();
+      createNewTab(page.route);
+    },
+    true,
+  );
 
   function resolveStoredUrl(value) {
     if (!value) return null;
@@ -492,7 +589,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const src = (startUrl && resolveStoredUrl(startUrl)) || window.location.origin + addressBar.INTERNAL_PAGES.home.route;
     const startPage = addressBar.internalPageForUrl(src);
 
-    tabTitle.textContent = addressBar.laceZeroWidth(startPage ? startPage.title : `New Tab ${tabCounter}`);
+    tabTitle.textContent = addressBar.laceTabTitle(startPage ? startPage.title : `New Tab ${tabCounter}`);
     tabTitle.className = "t";
     newTab.dataset.tabId = tabCounter;
     newTab.addEventListener("click", switchTab);
@@ -518,7 +615,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const page = addressBar.internalPageOf(newIframe);
       try {
         const title = newIframe.contentDocument?.title;
-        tabTitle.textContent = addressBar.laceZeroWidth(page ? page.title : title && title.length > 1 ? title : "New Tab");
+        tabTitle.textContent = addressBar.laceTabTitle(page ? page.title : title && title.length > 1 ? title : "New Tab");
 
         newIframe.contentWindow.open = url => {
           const blank = !url || url === "about:blank";
@@ -621,11 +718,15 @@ document.addEventListener("DOMContentLoaded", () => {
     dragTab = null;
   });
 
-  createNewTab(takeHandoffUrl());
+  const handoff = takeHandoffUrl();
+  createNewTab(handoff);
+  if (handoff) window.announceWispTest?.();
 });
 
 if (navigator.userAgent.includes("Chrome")) {
   window.addEventListener("resize", () => {
-    navigator.keyboard.lock(["Escape"]);
+    try {
+      navigator.keyboard?.lock(["Escape"])?.catch?.(() => {});
+    } catch {}
   });
 }

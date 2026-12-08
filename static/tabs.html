@@ -14,7 +14,9 @@
   <script src="/assets/js/main.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
   <script>
-    window.addEventListener("resize", navigator.keyboard.lock(["Escape"]));
+    try {
+      navigator.keyboard?.lock(["Escape"])?.catch?.(() => {});
+    } catch {}
   </script>
 </head>
 
@@ -42,7 +44,8 @@
           <i class="fa-solid fa-rotate-right"></i>
         </button>
         <form id="search-form" class="browser-post" method="POST">
-          <input id="input" class="address-bar" placeholder="Search or enter a new URL" type="text" />
+          <input id="input" class="address-bar" name="q" placeholder="Search or enter a new URL" type="text"
+            autocomplete="off" enterkeyhint="search" aria-label="Search or enter a new URL" />
         </form>
       </div>
       <div class="browser-right">
