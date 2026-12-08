@@ -84,20 +84,29 @@ const form = document.getElementById("search-form");
 const input = document.getElementById("input");
 
 if (form && input && !isTabsPage()) {
-  form.addEventListener("submit", async event => {
-    event.preventDefault();
-    if (askOwningTabs(input.value)) return;
-    try {
-      if (isInTabMode) await navigate(input.value, "");
-      else await navigate(input.value, "/tabs");
-    } catch {
-      await navigate(input.value, "/tabs");
+  const submitSearch = async () => {
+    const value = String(input.value ?? "").trim();
+    if (!value) {
+      input.focus();
+      return;
     }
+    if (askOwningTabs(value)) return;
+    try {
+      if (isInTabMode) await navigate(value, "");
+      else await navigate(value, "/tabs");
+    } catch {
+      await navigate(value, "/tabs");
+    }
+  };
+
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    void submitSearch();
   });
   input.addEventListener("keydown", event => {
     if (event.key !== "Enter" || event.isComposing) return;
     event.preventDefault();
-    form.requestSubmit();
+    void submitSearch();
   });
 }
 
